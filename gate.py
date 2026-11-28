@@ -33,8 +33,12 @@ from enum import Enum
 from typing import Optional
 
 
+# Experimental policy, not a validated deployment calibration.
+POLICY_ID = "censor.screening.experimental.v2"
+LIMIAR_FIDELIDADE = 0.80
+
 class Decisao(Enum):
-    ACEITA = "aceita"
+    REVISAR = "revisar"
     RECUSADA = "recusada"
 
 
@@ -89,6 +93,27 @@ class Recibo:
     fonte_consultada: str
     hash_registro_oficial: str
     timestamp: str
+    policy_id: str = POLICY_ID
+    limiar_fidelidade: float = LIMIAR_FIDELIDADE
+    literal_state: str = "NAO_AVALIADO"
+    literal_span: Optional[tuple[int, int]] = None
+    review_required: bool = True
+    release_authorized: bool = False
+
+
+def localizar_literal(trecho: str, referencia: str) -> tuple[str, Optional[tuple[int, int]]]:
+    """Exact contiguous match in supplied text, never legal entailment.
+    Offsets are Python Unicode code points, half-open, against the original
+    unnormalized text. Multiple occurrences are deliberately ambiguous.
+    """
+    if not trecho.strip() or not referencia.strip():
+        return "NAO_AVALIADO", None
+    start = referencia.find(trecho)
+    if start < 0:
+        return "NAO_LOCALIZADO", None
+    if referencia.find(trecho, start + 1) >= 0:
+        return "MULTIPLAS_OCORRENCIAS", None
+    return "LOCALIZADO_LITERAL", (start, start + len(trecho))
 
 
 def camada_exata(alegada: CitacaoAlegada, oficial: RegistroOficial) -> tuple[bool, str]:
@@ -146,7 +171,7 @@ def _resultado_citacao(trecho):
     return None
 
 def camada_fidelidade(
-    alegada: CitacaoAlegada, oficial: RegistroOficial, limiar: float = 0.70
+    alegada: CitacaoAlegada, oficial: RegistroOficial, limiar: float = LIMIAR_FIDELIDADE
 ) -> tuple[bool, str, float]:
     """Fidelidade por ANCORAS + POLARIDADE contra o inteiro teor oficial.
     Aceita parafrase fiel e barra fabricacao. Mesma assinatura e retorno."""
@@ -159,6 +184,8 @@ def camada_fidelidade(
         return _re.sub(r"\s+"," ",t).strip()
     def _cp(termo, texto):
         return _re.search(r"\b"+_re.escape(termo)+r"\b", texto) is not None
+    if type(limiar) not in (int, float) or not 0 < limiar <= 1:
+        raise ValueError('limiar invalido')
     trecho = alegada.trecho_citado.strip()
     texto = oficial.texto_integral
     if not texto or not texto.strip():
@@ -168,7 +195,7 @@ def camada_fidelidade(
     _rp = _resultado_proprio(texto)
     _rc = _resultado_citacao(trecho)
     if _rp and _rc and _rp[0] != _rc[0] and "parcial" not in (_rp[0], _rc[0]):
-        return False, f"FABRICADA: polaridade invertida (decisao foi \x27{_rp[1]}\x27, citacao alega \x27{_rc[1]}\x27)", 0.0
+        return False, f"CONFLITO_HEURISTICO: polaridade invertida (decisao foi \x27{_rp[1]}\x27, citacao alega \x27{_rc[1]}\x27)", 0.0
     oficial_n = _norm(texto)
     tn = _norm(trecho)
     anc = {p for p in tn.split() if len(p) >= 4 and p not in _STOP}
@@ -177,8 +204,8 @@ def camada_fidelidade(
     pres = {a for a in anc if _cp(a, oficial_n)}
     frac = len(pres) / len(anc)
     if frac >= limiar:
-        return True, f"CONFIRMADA: {len(pres)}/{len(anc)} ancoras presentes no inteiro teor oficial; polaridade coerente", round(frac, 3)
-    return False, f"FABRICADA: apenas {len(pres)}/{len(anc)} ancoras presentes no inteiro teor oficial (limiar {limiar})", round(frac, 3)
+        return True, f"ANCORAS_PRESENTES: {len(pres)}/{len(anc)} ancoras presentes no inteiro teor oficial; polaridade coerente", round(frac, 3)
+    return False, f"ANCORAS_INSUFICIENTES: apenas {len(pres)}/{len(anc)} ancoras presentes no inteiro teor oficial (limiar {limiar})", round(frac, 3)
 
 
     # Pares de polaridade jurídica: (marcador_A, marcador_B) são resultados
@@ -399,7 +426,7 @@ def _registrar_candidato(
 
 
 def gate_fail_closed(
-    alegada: CitacaoAlegada, oficial: Optional[RegistroOficial]
+    alegada: CitacaoAlegada, oficial: Optional[RegistroOficial], *, registrar_candidatos: bool = False
 ) -> Recibo:
     agora = datetime.now(timezone.utc).isoformat()
 
@@ -418,13 +445,19 @@ def gate_fail_closed(
         )
 
     exata_ok, motivo_exata = camada_exata(alegada, oficial)
+    if not alegada.relator.strip() or not oficial.relator.strip():
+        exata_ok, motivo_exata = False, 'relator ausente: nao verificavel'
+    if alegada.tipo_decisao is not None and oficial.tipo_decisao is None:
+        exata_ok, motivo_exata = False, 'tipo alegado sem metadado oficial'
+    if not oficial.cobertura_completa:
+        exata_ok, motivo_exata = False, 'cobertura parcial: revisao humana necessaria'
     fidelidade_ok, motivo_fidelidade, score = camada_fidelidade(alegada, oficial)
     polaridade_ok, motivo_polaridade = camada_polaridade(alegada, oficial)
     numerica_ok, motivo_numerica = camada_numerica(alegada, oficial)
     hash_oficial = hashlib.sha256(oficial.texto_integral.encode("utf-8")).hexdigest()
 
-    limiar_fidelidade = 0.85  # mesmo valor default de camada_fidelidade
-    if _e_candidato_a_novo_padrao({
+    limiar_fidelidade = LIMIAR_FIDELIDADE
+    if registrar_candidatos and _e_candidato_a_novo_padrao({
         "exata_ok": exata_ok,
         "numerica_ok": numerica_ok,
         "polaridade_ok": polaridade_ok,
@@ -435,8 +468,8 @@ def gate_fail_closed(
         _registrar_candidato(alegada, oficial, score, limiar_fidelidade)
 
     if exata_ok and fidelidade_ok and polaridade_ok and numerica_ok:
-        decisao = Decisao.ACEITA
-        motivo = "identificadores, conteúdo, polaridade e valores numéricos conferem com o registro oficial"
+        decisao = Decisao.REVISAR
+        motivo = "Triagem heurística sem conflito detectado; revisão humana obrigatória. Não comprova verdade jurídica nem autenticidade da fonte."
     else:
         decisao = Decisao.RECUSADA
         checagens = (
@@ -448,6 +481,7 @@ def gate_fail_closed(
         partes = [m for ok, m in checagens if not ok]
         motivo = " | ".join(partes)
 
+    literal_state, literal_span = localizar_literal(alegada.trecho_citado, oficial.texto_integral)
     return Recibo(
         decisao=decisao,
         motivo=motivo,
@@ -459,4 +493,6 @@ def gate_fail_closed(
         fonte_consultada=oficial.fonte,
         hash_registro_oficial=hash_oficial,
         timestamp=agora,
+        literal_state=literal_state,
+        literal_span=literal_span,
     )

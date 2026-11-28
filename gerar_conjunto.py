@@ -81,15 +81,14 @@ for item in idx:
             npol+=1
     print(f"  {num}: {len(fr)} frases | {ncv} com verbo | {pol_doc} inversoes diretas")
 
-porg={}
-for c in casos: porg.setdefault((c["rotulo"],c["tipo"]),[]).append(c)
-cal=[];tes=[]
-for g,l in sorted(porg.items()):
-    rng.shuffle(l); m=len(l)//2
-    cal+=l[:m]; tes+=l[m:]
-rng.shuffle(cal); rng.shuffle(tes)
-json.dump({"semente":SEMENTE,"calibracao":cal,"teste":tes}, open("conjunto_avaliacao.json","w",encoding="utf-8"), ensure_ascii=False, indent=1)
-print(f"\nTotal {len(casos)} | cal {len(cal)} | teste {len(tes)}")
-print(f"  casos de polaridade: {npol} (descartados por existirem no oficial: {desc})")
-print("  teste - tipos:", dict(Counter(c["tipo"] for c in tes)))
-if npol<10: print("  *** AVISO: polaridade AINDA insuficientemente medida")
+# Partition by source document rather than by derived sentence.
+ids=sorted({c["num"] for c in casos})
+if len(ids)<4:
+    raise SystemExit("Avaliação bloqueada: minimo estrutural de quatro documentos (nao suficiência estatistica).")
+rng.shuffle(ids)
+cal_ids=set(ids[:len(ids)//2])
+cal=[c for c in casos if c["num"] in cal_ids]
+tes=[c for c in casos if c["num"] not in cal_ids]
+rng.shuffle(cal);rng.shuffle(tes)
+json.dump({"semente":SEMENTE,"calibracao":cal,"teste":tes},open("conjunto_avaliacao.json","w",encoding="utf-8"),ensure_ascii=False,indent=1)
+print(f"cal={len(cal)} casos; teste={len(tes)} casos; documentos separados")

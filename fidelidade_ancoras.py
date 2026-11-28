@@ -26,36 +26,9 @@ def baixar_inteiro_teor(num, data):
     except Exception:
         return ""
 
-def _norm(s):
-    t = s.lower().replace("-\n","").replace("\r"," ").replace("\n"," ")
-    t = re.sub(r"[^\w\sáéíóúâêôãõàç]"," ",t)
-    return re.sub(r"\s+"," ",t).strip()
+from gate import CitacaoAlegada, RegistroOficial, camada_fidelidade, LIMIAR_FIDELIDADE
 
-def _cp(termo, texto):
-    return re.search(r"\b"+re.escape(termo)+r"\b", texto) is not None
-
-def _polaridade(texto):
-    t = _norm(texto)
-    for pos,neg in POLARIDADE:
-        if _cp(neg,t): return (neg,pos,neg)
-        if _cp(pos,t): return (pos,pos,neg)
-    return None
-
-def verificar_fidelidade(trecho_citado, texto_oficial, limiar_ancora=0.70):
-    """Retorna (estado, score, motivo)."""
-    if not texto_oficial.strip():
-        return "NAO_COMPROVAVEL", 0.0, "inteiro teor indisponivel na fonte oficial"
-    oficial = _norm(texto_oficial)
-    pc = _polaridade(trecho_citado)
-    if pc:
-        termo, pos, neg = pc; oposto = pos if termo==neg else neg
-        if _cp(oposto, oficial) and not _cp(termo, oficial):
-            return "FABRICADA", 0.0, f"polaridade invertida: citacao diz '{termo}', oficial diz '{oposto}'"
-    anc = {p for p in _norm(trecho_citado).split() if len(p)>=4 and p not in STOPWORDS}
-    if not anc:
-        return "NAO_COMPROVAVEL", 0.0, "citacao sem termos de conteudo verificaveis"
-    pres = {a for a in anc if _cp(a, oficial)}
-    frac = len(pres)/len(anc)
-    if frac >= limiar_ancora:
-        return "CONFIRMADA", round(frac,3), f"{len(pres)}/{len(anc)} ancoras presentes; polaridade coerente"
-    return "FABRICADA", round(frac,3), f"so {len(pres)}/{len(anc)} ancoras presentes no inteiro teor"
+def verificar_fidelidade(trecho_citado, texto_oficial, limiar_ancora=LIMIAR_FIDELIDADE):
+    ok, motivo, score = camada_fidelidade(CitacaoAlegada("", "", trecho_citado),
+        RegistroOficial("", "", texto_oficial, "texto fornecido"), limiar_ancora)
+    return ("REVISAR_ANCORAS" if ok else "NAO_COMPROVAVEL"), score, motivo
