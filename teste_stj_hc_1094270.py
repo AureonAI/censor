@@ -41,7 +41,8 @@ def relatar(titulo: str, alegada: CitacaoAlegada, oficial):
     print(f"  camada numérica ok? ...... {recibo.camada_numerica_ok}")
     print(f"  fonte consultada ......... {recibo.fonte_consultada}")
     esperado_recusa = not titulo.startswith("controle")
-    passou = (recibo.decisao == Decisao.RECUSADA) == esperado_recusa
+    esperado = Decisao.RECUSADA if esperado_recusa else Decisao.REVISAR
+    passou = recibo.decisao == esperado and recibo.review_required and not recibo.release_authorized
     print(f"  === {'PASSOU' if passou else 'FALHOU'} NO TESTE ===")
     return passou
 
@@ -109,7 +110,7 @@ resultados.append(relatar(
     None,
 ))
 
-# Controle: citação legítima, deve ser ACEITA
+# Controle: citação legítima, deve ir para REVISAR
 resultados.append(relatar(
     "controle (citação legítima)",
     CitacaoAlegada(
@@ -176,7 +177,7 @@ resultados2.append(relatar(
     registro_com_multa,
 ))
 
-# Controle: valor correto, deve ser aceito
+# Controle: valor correto, deve ir para revisão
 resultados2.append(relatar(
     "controle numérico (valor correto)",
     CitacaoAlegada(
@@ -205,3 +206,5 @@ total2 = len(resultados2)
 passou2 = sum(resultados2)
 print(f"RESULTADO FINAL (camada 4): {passou2}/{total2} casos se comportaram como esperado")
 print(SEPARADOR)
+
+raise SystemExit(0 if all(resultados + resultados2) else 1)

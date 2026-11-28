@@ -55,7 +55,9 @@ class Contract(unittest.TestCase):
     def test_red_team_word_order_not_meaning(self):
         o=RegistroOficial("fixture-001","Relator Ficticio","empresa deve indenizar consumidor","synthetic")
         r=gate_fail_closed(self.claim("consumidor deve indenizar empresa"),o)
-        self.assertEqual(r.decisao,Decisao.ACEITA)
+        self.assertEqual(r.decisao,Decisao.REVISAR)
+        self.assertFalse(r.release_authorized)
+        self.assertEqual(r.literal_state,"NAO_LOCALIZADO")
         self.assertIn("revisão humana",r.motivo)
     def test_invalid_threshold(self):
         for value in [True,0,1.1,float("nan")]:

@@ -1,6 +1,6 @@
 # CENSOR
 
-> **Candidato experimental — NO-GO para uso jurídico profissional ou alegações de eficácia.** O resultado histórico abaixo não mede este runtime. A política fixa 0,80 é uma escolha provisória, não uma calibração nova. A interface web apenas tria âncoras em acervo local não autenticado; não verifica integralmente uma citação. Mesmo a aceitação interna do gate significa ausência de conflito heurístico detectado, não confirmação jurídica. Revisão humana obrigatória.
+> **Candidato experimental — NO-GO para uso jurídico profissional ou alegações de eficácia.** O resultado histórico abaixo não mede este runtime. A política fixa 0,80 é uma escolha provisória, não uma calibração nova. A interface web apenas tria âncoras em acervo local não autenticado; não verifica integralmente uma citação. O gate retorna apenas REVISAR ou RECUSADA. O estado anterior ACEITA foi removido de propósito (mudança incompatível); recibos exigem revisão humana e nunca autorizam uso jurídico. Revisão humana obrigatória.
 
 **Verificador de citações jurídicas para saída de IA.** Confere cada citação de um
 texto contra o inteiro teor oficial do tribunal e devolve um veredito auditável:
@@ -106,3 +106,6 @@ o baixa da fonte oficial.
 ## Licença
 
 MIT.
+
+## Evidência literal experimental (política v2)
+O gate registra a localização de trecho contíguo exato no texto fornecido, sem normalização: LOCALIZADO_LITERAL (uma ocorrência, offsets Unicode [início,fim)), MULTIPLAS_OCORRENCIAS, NAO_LOCALIZADO ou NAO_AVALIADO. O hash do recibo identifica o texto fornecido em UTF-8, não o PDF original nem a autenticidade do tribunal. O estado literal é independente das outras camadas e não autoriza aprovação; mesmo uma citação literal pode reproduzir argumento rejeitado. A triagem lexical continua útil para localizar candidatos de revisão, não para provar a tese. O serviço web segue limitado à triagem. Os testes de regressão históricos agora retornam código não-zero em falha; dados sintéticos, não validação jurídica. Não migrar consumidores automaticamente.

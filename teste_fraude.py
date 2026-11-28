@@ -105,3 +105,5 @@ print("=" * 60)
 print("\nLimites declarados desta versão (fase 5 do LIMEN):")
 for lim in limites_declarados():
     print("  - " + lim)
+
+raise SystemExit(0 if falhas == 0 else 1)

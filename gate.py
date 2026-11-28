@@ -34,11 +34,11 @@ from typing import Optional
 
 
 # Experimental policy, not a validated deployment calibration.
-POLICY_ID = "censor.screening.experimental.v1"
+POLICY_ID = "censor.screening.experimental.v2"
 LIMIAR_FIDELIDADE = 0.80
 
 class Decisao(Enum):
-    ACEITA = "aceita"
+    REVISAR = "revisar"
     RECUSADA = "recusada"
 
 
@@ -95,6 +95,25 @@ class Recibo:
     timestamp: str
     policy_id: str = POLICY_ID
     limiar_fidelidade: float = LIMIAR_FIDELIDADE
+    literal_state: str = "NAO_AVALIADO"
+    literal_span: Optional[tuple[int, int]] = None
+    review_required: bool = True
+    release_authorized: bool = False
+
+
+def localizar_literal(trecho: str, referencia: str) -> tuple[str, Optional[tuple[int, int]]]:
+    """Exact contiguous match in supplied text, never legal entailment.
+    Offsets are Python Unicode code points, half-open, against the original
+    unnormalized text. Multiple occurrences are deliberately ambiguous.
+    """
+    if not trecho.strip() or not referencia.strip():
+        return "NAO_AVALIADO", None
+    start = referencia.find(trecho)
+    if start < 0:
+        return "NAO_LOCALIZADO", None
+    if referencia.find(trecho, start + 1) >= 0:
+        return "MULTIPLAS_OCORRENCIAS", None
+    return "LOCALIZADO_LITERAL", (start, start + len(trecho))
 
 
 def camada_exata(alegada: CitacaoAlegada, oficial: RegistroOficial) -> tuple[bool, str]:
@@ -449,7 +468,7 @@ def gate_fail_closed(
         _registrar_candidato(alegada, oficial, score, limiar_fidelidade)
 
     if exata_ok and fidelidade_ok and polaridade_ok and numerica_ok:
-        decisao = Decisao.ACEITA
+        decisao = Decisao.REVISAR
         motivo = "Triagem heurística sem conflito detectado; revisão humana obrigatória. Não comprova verdade jurídica nem autenticidade da fonte."
     else:
         decisao = Decisao.RECUSADA
@@ -462,6 +481,7 @@ def gate_fail_closed(
         partes = [m for ok, m in checagens if not ok]
         motivo = " | ".join(partes)
 
+    literal_state, literal_span = localizar_literal(alegada.trecho_citado, oficial.texto_integral)
     return Recibo(
         decisao=decisao,
         motivo=motivo,
@@ -473,4 +493,6 @@ def gate_fail_closed(
         fonte_consultada=oficial.fonte,
         hash_registro_oficial=hash_oficial,
         timestamp=agora,
+        literal_state=literal_state,
+        literal_span=literal_span,
     )
