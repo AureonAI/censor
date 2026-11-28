@@ -1,5 +1,7 @@
 # CENSOR
 
+> **Candidato experimental — NO-GO para uso jurídico profissional ou alegações de eficácia.** O resultado histórico abaixo não mede este runtime. A política fixa 0,80 é uma escolha provisória, não uma calibração nova. A interface web apenas tria âncoras em acervo local não autenticado; não verifica integralmente uma citação. Mesmo a aceitação interna do gate significa ausência de conflito heurístico detectado, não confirmação jurídica. Revisão humana obrigatória.
+
 **Verificador de citações jurídicas para saída de IA.** Confere cada citação de um
 texto contra o inteiro teor oficial do tribunal e devolve um veredito auditável:
 confirmada, fabricada ou não-comprovável — com o motivo.
@@ -30,7 +32,7 @@ verificar.
 
 ---
 
-## Resultado medido
+## Resultado histórico (baseline anterior; não transferível)
 
 Avaliação com pré-registro (critério de sucesso e falsificador declarados antes de
 rodar), limiar calibrado em conjunto separado do de teste:
@@ -43,7 +45,9 @@ rodar), limiar calibrado em conjunto separado do de teste:
 | Falso-negativo (recusar citação fiel) | 3,0% |
 | Limiar | 0,80 (fixado na calibração) |
 
-Reproduzir:
+O procedimento anterior permanece no histórico Git. Nesta revisão, a avaliação recusa partições com documentos compartilhados ou menos de dois documentos em cada lado. O acervo original de três decisões não basta; o código mede somente a triagem lexical, não o gate integral.
+
+Executar quando houver acervo adequado:
 
 ```bash
 python gerar_conjunto.py   # gera o conjunto a partir do acervo
@@ -68,7 +72,7 @@ Honestidade é requisito, não cortesia. Este resultado **não** autoriza genera
 
 ## Estágio real
 
-**TRL 3–4.** Prova de conceito com mecanismo medido. **Nenhum terceiro externo
+**TRL do candidato não requalificado; baseline experimental.** Prova de conceito com mecanismo medido. **Nenhum terceiro externo
 avaliou o sistema.** Enquanto isso não acontecer, é uma prova de conceito, não um
 produto — e nenhum número aqui substitui essa validação.
 
@@ -95,7 +99,7 @@ o baixa da fonte oficial.
 
 - `gate.py` — núcleo das quatro camadas
 - `c7.py` — extrator de citações de texto corrido (agnóstico ao gerador)
-- `servico_censor.py` — serviço web sobre o núcleo
+- `servico_censor.py` — triagem lexical local, sem selo de confirmação
 - `EVIDENCE.md` / `ADVERSARIAL_LOG.md` / `PRIMITIVE.md` — o que foi provado, os
   ataques que venceram e o que foi corrigido, e o núcleo irredutível
 

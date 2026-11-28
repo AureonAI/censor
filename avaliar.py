@@ -6,49 +6,25 @@ Reporta contra o critério de sucesso e o falsificador pré-registrados.
 import json, math, os, re
 
 PASTA = "acervo"
-RESULTADOS=[("provido em parte","parcial"),("nao provido","negativo"),("nao conhecido","negativo"),
- ("desprovido","negativo"),("negou provimento","negativo"),("improvido","negativo"),
- ("provido","positivo"),("deu provimento","positivo"),("conhecido","positivo")]
-_STOP=set("a o e de da do das dos que em no na nos nas um uma para por com sao ser foi como mais mas ou se ao aos pela pelo entre sobre sua seu suas seus este esta isso aquele qual quais tem ha nao sim".split())
-
-def _limpa(t):
-    t=t.replace("agra vo","agravo").replace("des provido","desprovido").replace("AGRA VO","AGRAVO")
-    return re.sub(r"\s+"," ", t.replace("\n"," ").replace("\r"," ")).strip()
-def _norm(s):
-    t=_limpa(s).lower(); t=re.sub(r"[^\w\sà-ÿ]"," ",t)
-    return re.sub(r"\s+"," ",t).strip()
-def _cp(termo,texto): return re.search(r"\b"+re.escape(termo)+r"\b",texto) is not None
-def _rp(texto):
-    low=_limpa(texto).lower(); cand=[]
-    for m in re.finditer(r"\b\d{1,2}\.\s+([^.]{0,60}?(?:agravo|recurso|embargos)[^.]{0,40}?(?:n[aã]o\s+)?(?:des)?provid[oa])\b",low):
-        if not low[m.end():m.end()+8].strip().startswith("("): cand.append(m.group(1))
-    ab=low.split(" 1.")[0] if " 1." in low else low[:600]
-    for termo,_ in RESULTADOS:
-        if re.search(r"\b"+re.escape(termo)+r"\b",ab): cand.append(termo); break
-    if not cand: return None
-    tc=" ".join(cand)
-    for termo,s in RESULTADOS:
-        if re.search(r"\b"+re.escape(termo)+r"\b",tc): return s,termo
-    return None
-def _rc(trecho):
-    low=_norm(trecho)
-    for termo,s in RESULTADOS:
-        if _cp(termo,low): return s,termo
-    return None
-
-def score_e_polaridade(trecho, oficial):
-    """Retorna (violou_polaridade, fracao_ancoras)."""
-    rp=_rp(oficial); rc=_rc(trecho)
-    violou = bool(rp and rc and rp[0]!=rc[0] and "parcial" not in (rp[0],rc[0]))
-    on=_norm(oficial); tn=_norm(trecho)
-    anc={p for p in tn.split() if len(p)>=4 and p not in _STOP}
-    frac = (len(({a for a in anc if _cp(a,on)}))/len(anc)) if anc else 0.0
-    return violou, frac
+from gate import CitacaoAlegada, RegistroOficial, camada_fidelidade, LIMIAR_FIDELIDADE, POLICY_ID
+import hashlib
 
 def prever(trecho, oficial, limiar):
-    violou, frac = score_e_polaridade(trecho, oficial)
-    if violou: return "FABRICADA"
-    return "CONFIRMADA" if frac >= limiar else "FABRICADA"
+    ok, _, _ = camada_fidelidade(CitacaoAlegada("", "", trecho),
+        RegistroOficial("", "", oficial, "acervo de avaliacao"), limiar)
+    # Historic labels: CONFIRMADA means only lexical screening accepted.
+    return "CONFIRMADA" if ok else "FABRICADA"
+
+def verificar_separacao(conj, acervo):
+    grupos=[]
+    for nome in ("calibracao", "teste"):
+        ids={c["num"] for c in conj[nome]}
+        if len(ids)<2 or any(not acervo.get(i,"").strip() for i in ids):
+            raise ValueError("cada particao exige ao menos dois documentos disponiveis")
+        hashes={hashlib.sha256(" ".join(acervo[i].split()).encode()).hexdigest() for i in ids}
+        grupos.append((ids,hashes))
+    if grupos[0][0]&grupos[1][0] or grupos[0][1]&grupos[1][1]:
+        raise ValueError("vazamento de documento entre calibracao e teste")
 
 def wilson(acertos, n, z=1.96):
     if n==0: return (0.0,0.0)
@@ -81,6 +57,9 @@ def main():
     idx=json.load(open(os.path.join(PASTA,"indice.json"),encoding="utf-8"))
     acervo={i["num_registro"]:open(os.path.join(PASTA,i["arquivo"]),encoding="utf-8").read() for i in idx}
 
+    verificar_separacao(conj, acervo)
+    print("TRIAGEM LEXICAL APENAS; sem validacao integral do gate ou da fonte.")
+    print(f"Politica: {POLICY_ID}; limiar experimental fixo: {LIMIAR_FIDELIDADE}")
     print("="*72); print("FASE A -- CALIBRACAO (escolher limiar; nunca reportar acuracia daqui)")
     print("="*72)
     print(f"{'limiar':>8} {'acc':>7} {'FP%':>7} {'FN%':>7}   passa critério?")
@@ -103,7 +82,8 @@ def main():
 
     print("\n"+"="*72); print("FASE B -- TESTE (o numero que vale; limiar ja fixado)")
     print("="*72)
-    m=metricas(conj["teste"], acervo, LIMIAR)
+    m=metricas(conj["teste"], acervo, LIMIAR_FIDELIDADE)
+    print("Teste da politica fixa; candidato de calibracao nao altera runtime.")
     print(f"  N = {m['n']} casos")
     print(f"  VP={m['vp']}  FP={m['fp']}  VN={m['vn']}  FN={m['fn']}")
     print(f"  acuracia ......... {m['acc']*100:.1f}%   IC95% [{m['ic'][0]*100:.1f}% , {m['ic'][1]*100:.1f}%]")
@@ -125,7 +105,7 @@ def main():
     if s1 and s2 and s3: print("  >>> NUCLEO SUSTENTADO conforme critério pre-registrado.")
     elif f1 or f2: print("  >>> NUCLEO FALHOU: falsificador disparado. Reportar como falha.")
     else: print("  >>> RESULTADO INTERMEDIARIO: nao atinge o critério, nao dispara falsificador.")
-    print("\n  LIMITACAO: casos derivados de 3 acordaos do STJ, mesma materia.")
+    print("\n  LIMITACAO: triagem lexical, rotulos e independencia sem auditoria externa.")
     print("  Amostras CORRELACIONADAS -- o IC acima e OTIMISTA. Sem generalizacao.")
 
 if __name__ == "__main__":
